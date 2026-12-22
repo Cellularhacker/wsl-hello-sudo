@@ -39,6 +39,8 @@ cargo clippy --locked --target x86_64-pc-windows-msvc -p win_hello_bridge -- -D 
 
 `make` builds both parts, and needs `cargo.exe` on the Windows side. CI builds x86_64 and AArch64.
 
+CodeQL scans only the GitHub Actions workflows, because its Rust analysis did not finish on this repository. For Rust, rely on clippy, the tests and review.
+
 ## Rules for changes
 
 - This code decides whether `sudo` succeeds. Every error path must deny authentication; only a verified signature may return `PAM_SUCCESS`.
