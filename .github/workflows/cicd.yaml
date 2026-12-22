@@ -58,8 +58,11 @@ jobs:
       - name: Install libpam
         run: sudo apt-get install libpam0g-dev
 
+      - name: Test
+        run: cargo test --locked -p wsl_hello_pam
+
       - name: Build
-        run: make clean build/pam_wsl_hello.so
+        run: make build/pam_wsl_hello.so
 
       - uses: actions/upload-artifact@v7
         name: Upload artifact
@@ -106,8 +109,11 @@ jobs:
       - name: Install libpam
         run: sudo apt-get install libpam0g-dev
 
+      - name: Test
+        run: cargo test --locked -p wsl_hello_pam
+
       - name: Build
-        run: make clean build/pam_wsl_hello.so
+        run: make build/pam_wsl_hello.so
 
       - uses: actions/upload-artifact@v7
         name: Upload artifact

@@ -9,7 +9,8 @@ use std::ffi::{CStr, CString};
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, prelude::*, SeekFrom};
-use std::path::Path;
+use std::panic::{self, AssertUnwindSafe};
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::ptr;
 use toml;
@@ -17,15 +18,22 @@ use toml::Table;
 use uuid::Uuid;
 
 #[no_mangle]
-pub fn pam_sm_authenticate(
+pub extern "C" fn pam_sm_authenticate(
     pamh: *mut pam_handle_t,
     flags: c_int,
     _: c_int,
     _: *mut *const c_char,
 ) -> c_int {
+    // A panic must not reach the C caller: it would abort `sudo` instead of falling back to a password.
+    panic::catch_unwind(AssertUnwindSafe(|| authenticate(pamh, flags))).unwrap_or(PAM_AUTH_ERR)
+}
+
+fn authenticate(pamh: *mut pam_handle_t, flags: c_int) -> c_int {
     authenticate_via_hello(pamh).unwrap_or_else(|err| {
         if (flags & PAM_SILENT) == 0 {
-            println!("WSL Hello error: {}", err);
+            // Use stderr so that the message does not end up in `su -c command > file`,
+            // and ignore write errors, on which `eprintln!` would panic.
+            let _ = writeln!(io::stderr(), "WSL Hello error: {}", err);
         }
         match err {
             HelloAuthenticationError::PublicKeyFileError(ref err)
@@ -56,6 +64,7 @@ fn get_user(pamh: *mut pam_handle_t, prompt: Option<&str>) -> Result<Cow<'_, str
         err = pam_get_user(pamh, &mut c_user, c_prompt);
     }
     match err {
+        PAM_SUCCESS if c_user.is_null() => Err(PAM_USER_UNKNOWN),
         PAM_SUCCESS => unsafe {
             let c_user_str = CStr::from_ptr(c_user);
             Ok(c_user_str.to_string_lossy())
@@ -191,6 +200,15 @@ impl fmt::Display for HelloAuthenticationError {
     }
 }
 
+/// Deletes the file when dropped, so that no return path leaves it behind.
+struct RemoveOnDrop(PathBuf);
+
+impl Drop for RemoveOnDrop {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
 fn authenticate_via_hello(pamh: *mut pam_handle_t) -> Result<i32, HelloAuthenticationError> {
     let user_name = get_user(pamh, None).map_err(HelloAuthenticationError::GetUserError)?;
     let credential_key_name = format!("pam_wsl_hello_{}", user_name);
@@ -217,6 +235,7 @@ fn authenticate_via_hello(pamh: *mut pam_handle_t) -> Result<i32, HelloAuthentic
             .read(true)
             .create_new(true)
             .open(challenge_tmpfile_path)?;
+        let _remove_challenge_tmpfile = RemoveOnDrop(PathBuf::from(challenge_tmpfile_path));
         challenge_tmpfile.write_all(challenge.as_bytes())?;
         challenge_tmpfile.seek(SeekFrom::Start(0))?;
 
@@ -236,7 +255,6 @@ fn authenticate_via_hello(pamh: *mut pam_handle_t) -> Result<i32, HelloAuthentic
             .wait_with_output()
             .map_err(HelloAuthenticationError::AuthenticatorConnectionError)?;
     }
-    fs::remove_file(challenge_tmpfile_path)?;
 
     match auth_res.status.code() {
         Some(0) => { /* Success */ }
@@ -250,7 +268,8 @@ fn authenticate_via_hello(pamh: *mut pam_handle_t) -> Result<i32, HelloAuthentic
     }
     let signature = auth_res.stdout;
 
-    let mut verifier = Verifier::new(MessageDigest::sha256(), &hello_public_key).unwrap();
+    let mut verifier = Verifier::new(MessageDigest::sha256(), &hello_public_key)
+        .map_err(HelloAuthenticationError::OpenSslError)?;
     verifier
         .update(challenge.as_bytes())
         .map_err(HelloAuthenticationError::OpenSslError)?;
@@ -279,6 +298,14 @@ mod tests {
             Some("/mnt/c/Users/A B/WindowsHelloBridge.exe")
         );
         assert_eq!(config["win_mnt"].as_str(), Some("/mnt/c"));
+    }
+
+    #[test]
+    fn removes_file_on_drop() {
+        let path = std::env::temp_dir().join(format!("pam_wsl_hello_test_{}", Uuid::new_v4()));
+        File::create(&path).unwrap();
+        drop(RemoveOnDrop(path.clone()));
+        assert!(!path.exists());
     }
 
     #[test]
