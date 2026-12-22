@@ -31,7 +31,7 @@ pub extern "C" fn pam_sm_authenticate(
 fn authenticate(pamh: *mut pam_handle_t, flags: c_int) -> c_int {
     authenticate_via_hello(pamh).unwrap_or_else(|err| {
         if (flags & PAM_SILENT) == 0 {
-            // Use stderr so that the message does not end up in `sudo command > file`,
+            // Use stderr so that the message does not end up in `su -c command > file`,
             // and ignore write errors, on which `eprintln!` would panic.
             let _ = writeln!(io::stderr(), "WSL Hello error: {}", err);
         }
