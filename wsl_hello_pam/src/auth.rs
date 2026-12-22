@@ -13,7 +13,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::ptr;
 use toml;
-use toml::Value;
+use toml::Table;
 use uuid::Uuid;
 
 #[no_mangle]
@@ -98,12 +98,17 @@ impl fmt::Display for ConfigError {
     }
 }
 
+// `toml::Value` parses a single value, so a whole document must be parsed as a `Table`.
+fn parse_config(config: &str) -> Result<Table, ConfigError> {
+    Ok(config.parse::<Table>()?)
+}
+
 fn get_authenticator_path() -> Result<String, ConfigError> {
     let mut config_file = File::open("/etc/pam_wsl_hello/config")?;
     let mut config = String::new();
     config_file.read_to_string(&mut config)?;
 
-    let config_value = config.parse::<Value>()?;
+    let config_value = parse_config(&config)?;
     let authenticator_path = config_value
         .get("authenticator_path")
         .ok_or_else(|| ConfigError::MissingField("authenticator_path".to_owned()))?
@@ -117,7 +122,7 @@ fn get_win_mnt() -> Result<String, ConfigError> {
     let mut config = String::new();
     config_file.read_to_string(&mut config)?;
 
-    let config_value = config.parse::<Value>()?;
+    let config_value = parse_config(&config)?;
     let win_mnt = config_value
         .get("win_mnt")
         .ok_or_else(|| ConfigError::MissingField("win_mnt".to_owned()))?
@@ -256,5 +261,28 @@ fn authenticate_via_hello(pamh: *mut pam_handle_t) -> Result<i32, HelloAuthentic
     {
         true => Ok(PAM_SUCCESS),
         false => Err(HelloAuthenticationError::SignAuthenticationFail),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_config_written_by_installer() {
+        let config = parse_config(
+            "authenticator_path = \"/mnt/c/Users/A B/WindowsHelloBridge.exe\"\nwin_mnt = \"/mnt/c\"\n",
+        )
+        .unwrap();
+        assert_eq!(
+            config["authenticator_path"].as_str(),
+            Some("/mnt/c/Users/A B/WindowsHelloBridge.exe")
+        );
+        assert_eq!(config["win_mnt"].as_str(), Some("/mnt/c"));
+    }
+
+    #[test]
+    fn rejects_malformed_config() {
+        assert!(parse_config("authenticator_path = ").is_err());
     }
 }
