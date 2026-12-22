@@ -8,7 +8,7 @@ name = "pam_wsl_hello"
 crate-type = ["dylib"]
 
 [dependencies]
-libc = "0.2.0"
-openssl = { version = "0.10.48", features = ["vendored"] }
-toml = "0.4"
-uuid = { version = "0.5", features = ["v4"] }
+libc = "0.2.192"
+openssl = { version = "0.10.83", features = ["vendored"] }
+toml = "1.2.3"
+uuid = { version = "1.29.3", features = ["v4"] }

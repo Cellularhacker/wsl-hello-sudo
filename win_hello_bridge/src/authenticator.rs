@@ -9,16 +9,16 @@ use windows::{
 };
 
 pub(crate) fn verify_user(key_name: &str, data_to_sign: &[u8]) -> Result<Vec<u8>, FailureReason> {
-    if !KeyCredentialManager::IsSupportedAsync()?.get()? {
+    if !KeyCredentialManager::IsSupportedAsync()?.join()? {
         let _ = MessageDialog::Create(&HSTRING::from("Windows Hello not supported"))?
             .ShowAsync()?
-            .get();
+            .join();
 
         return Err(FailureReason::WindowsHelloNotSupported);
     }
 
     let key = {
-        let result = KeyCredentialManager::OpenAsync(&HSTRING::from(key_name))?.get()?;
+        let result = KeyCredentialManager::OpenAsync(&HSTRING::from(key_name))?.join()?;
         FailureReason::from_credential_status(result.Status()?, key_name)?;
         result.Credential()?
     };
@@ -27,7 +27,7 @@ pub(crate) fn verify_user(key_name: &str, data_to_sign: &[u8]) -> Result<Vec<u8>
 
     let hello_focus = focus_hello_window();
 
-    let result = key.RequestSignAsync(&data)?.get()?;
+    let result = key.RequestSignAsync(&data)?.join()?;
 
     drop(hello_focus);
 
@@ -46,9 +46,8 @@ fn focus_hello_window() -> mpsc::SyncSender<()> {
     std::thread::spawn(move || {
         let hwnd = loop {
             let class_name = HSTRING::from("Credential Dialog Xaml Host");
-            let hwnd = unsafe { FindWindowW(&class_name, PCWSTR::null()) };
 
-            if hwnd.0 != 0 {
+            if let Ok(hwnd) = unsafe { FindWindowW(&class_name, PCWSTR::null()) } {
                 break hwnd;
             }
 
@@ -58,7 +57,7 @@ fn focus_hello_window() -> mpsc::SyncSender<()> {
             }
         };
 
-        unsafe { SetForegroundWindow(hwnd) };
+        let _ = unsafe { SetForegroundWindow(hwnd) };
     });
 
     send_shutdown
