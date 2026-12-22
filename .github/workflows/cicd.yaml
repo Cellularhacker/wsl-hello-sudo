@@ -22,7 +22,7 @@ jobs:
     runs-on: windows-latest
 
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v7
       
       - name: Enable Rust cache
         uses: Swatinem/rust-cache@v2
@@ -36,7 +36,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v7
       
       - name: Run shellcheck
         run: shellcheck install.sh
@@ -47,7 +47,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v7
           
       - name: Enable Rust cache
         uses: Swatinem/rust-cache@v2
@@ -58,7 +58,7 @@ jobs:
       - name: Build
         run: make clean build/pam_wsl_hello.so
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         name: Upload artifact
         with:
           name: "PAM module"
@@ -71,7 +71,7 @@ jobs:
     runs-on: windows-latest
 
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v7
       
       - name: Enable Rust cache
         uses: Swatinem/rust-cache@v2
@@ -79,7 +79,7 @@ jobs:
       - name: Build
         run: make clean build/WindowsHelloBridge.exe
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         name: Upload artifacts
         with:
           name: "Windows Binary"
@@ -95,7 +95,7 @@ jobs:
       contents: read
 
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v7
 
       - name: Enable Rust cache
         uses: Swatinem/rust-cache@v2
@@ -106,7 +106,7 @@ jobs:
       - name: Build
         run: make clean build/pam_wsl_hello.so
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         name: Upload artifact
         with:
           name: "PAM module AArch64"
@@ -122,7 +122,7 @@ jobs:
       contents: read
 
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v7
 
       - name: Enable Rust cache
         uses: Swatinem/rust-cache@v2
@@ -130,7 +130,7 @@ jobs:
       - name: Build
         run: make clean build/WindowsHelloBridge.exe
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         name: Upload artifacts
         with:
           name: "Windows Binary AArch64"
@@ -145,24 +145,24 @@ jobs:
     needs: [build-pam-module, build-windows-binary, build-pam-module-aarch64, build-windows-binary-aarch64]
 
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v7
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: "Windows Binary"
           path: build
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: "PAM module"
           path: build
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: "Windows Binary AArch64"
           path: build-aarch64
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: "PAM module AArch64"
           path: build-aarch64
@@ -170,7 +170,7 @@ jobs:
       - name: Conventional Changelog Action
         if: ${{ github.event.inputs.should_publish == 'yes' }}
         id: changelog
-        uses: TriPSs/conventional-changelog-action@v3
+        uses: TriPSs/conventional-changelog-action@v6
         with:
           github-token: ${{ secrets.github_token }}
           version-file: ./wsl_hello_pam/Cargo.toml,./win_hello_bridge/Cargo.toml
@@ -192,7 +192,7 @@ jobs:
           tar cvzf release-aarch64.tar.gz release-aarch64
           echo "release_asset_aarch64=release-aarch64.tar.gz" >> $GITHUB_OUTPUT
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ github.event.inputs.should_publish != 'yes' }}
         name: Upload the release asset (CI)
         with:
@@ -200,7 +200,7 @@ jobs:
           path: ${{ steps.create_asset.outputs.release_asset }}
           if-no-files-found: error
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ github.event.inputs.should_publish != 'yes' }}
         name: Upload the AArch64 release asset (CI)
         with:
@@ -210,35 +210,12 @@ jobs:
 
       - name: Create Release
         if: ${{ github.event.inputs.should_publish == 'yes' }}
-        id: create_release
-        uses: actions/create-release@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.github_token }}
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.changelog.outputs.tag }}
-          release_name: ${{ steps.changelog.outputs.tag }}
+          name: ${{ steps.changelog.outputs.tag }}
           body: ${{ steps.changelog.outputs.clean_changelog }}
-
-      - name: Upload Release Asset
-        if: ${{ github.event.inputs.should_publish == 'yes' }}
-        id: upload-release-asset
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: ${{ steps.create_asset.outputs.release_asset }}
-          asset_name: ${{ steps.create_asset.outputs.release_asset }}
-          asset_content_type: application/gzip
-
-      - name: Upload Release Asset AArch64
-        if: ${{ github.event.inputs.should_publish == 'yes' }}
-        id: upload-release-asset-aarch64
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: ${{ steps.create_asset.outputs.release_asset_aarch64 }}
-          asset_name: ${{ steps.create_asset.outputs.release_asset_aarch64 }}
-          asset_content_type: application/gzip
+          fail_on_unmatched_files: true
+          files: |
+            ${{ steps.create_asset.outputs.release_asset }}
+            ${{ steps.create_asset.outputs.release_asset_aarch64 }}
